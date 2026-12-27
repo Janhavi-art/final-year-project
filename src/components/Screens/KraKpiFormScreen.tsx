@@ -35,6 +35,20 @@ import { ClearAllConfirmModal } from '../Modals/ClearAllConfirmModal';
 import { KpiFormPreviewModal } from '../Modals/KpiFormPreviewModal';
 import { printHtmlContent } from '../../utils/printHelper';
 import { downloadElementAsPdf, downloadHtmlAsPdf } from '../../utils/pdfDownloadHelper';
+import { getMyProfile, getProfileById } from '../../services/profileService';
+import {
+  getActiveAppraisalCycle,
+  getFacultyTemplate,
+  getOrCreateFacultyKraKpiForm,
+  getFacultyKraKpiFormForFaculty,
+  listKraKpiItems,
+  listKraKpiReviews,
+  saveKraKpiItems,
+  saveKraKpiFormMetadata,
+  saveKraKpiReview,
+  addKraKpiSignoff,
+  submitKraKpiForm,
+} from '../../services/kraKpiService';
 
 interface KraKpiFormScreenProps {
   currentFaculty: UserProfile;
@@ -66,13 +80,15 @@ const ALL_SECTION_IDS = SECTION_OPTIONS.map((s) => s.id);
 
 export const KraKpiFormScreen: React.FC<KraKpiFormScreenProps> = ({
   currentFaculty,
-  currentUserRole: _currentUserRole,
+  currentUserRole,
   currentUser: _currentUser,
   onShowToast,
 }) => {
-  const storageKey = `kra_kpi_form_draft_${currentFaculty.id}`;
+  const [backendFormId, setBackendFormId] = useState<string | null>(null);
+  const [backendLoading, setBackendLoading] = useState(true);
+  const [backendError, setBackendError] = useState<string | null>(null);
+  const [backendStatus, setBackendStatus] = useState<'draft' | 'submitted' | null>(null);
 
-  // Guidelines as the first page shown by default
   const [activeSection, setActiveSection] = useState<string>('sec-guidelines');
   const [dirtySections, setDirtySections] = useState<Set<string>>(new Set());
   const [savedSectionsInSession, setSavedSectionsInSession] = useState<Set<string>>(new Set());
@@ -82,75 +98,150 @@ export const KraKpiFormScreen: React.FC<KraKpiFormScreenProps> = ({
   const [isPreviewOpen, setIsPreviewOpen] = useState<boolean>(false);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState<boolean>(false);
 
-  // Initialize state from localStorage or default blank template (No sample data pre-filled)
-  const [formData, setFormData] = useState<KraKpiFormState>(() => {
-    try {
-      const saved = localStorage.getItem(storageKey);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        // If old sample data was cached, purge so user gets clean blank fields
-        if (parsed.rows?.[0]?.kpiSemester1?.includes('Machine Learning (TE AI&DS')) {
-          localStorage.removeItem(storageKey);
-        } else {
-          return parsed;
-        }
-      }
-    } catch (e) {
-      console.error('Failed to load draft from localStorage', e);
-    }
+  const [formData, setFormData] = useState<KraKpiFormState>(() => ({
+    instituteName: '',
+    department: currentFaculty.department || '',
+    acadYearSemester: '',
+    facultyName: currentFaculty.name || '',
+    designation: currentFaculty.title || '',
+    appointmentType: '',
+    dateOfJoining: currentFaculty.doj || '',
+    rows: INITIAL_KRA_KPI_ROWS.map((row) => ({ ...row })),
+    rolesAndResponsibilities: '',
+    additionalGoalsAndPlans: '',
+    facultySignatureDate: '',
+    supervisorName: '',
+    supervisorDesignation: '',
+    principalName: '',
+    lastSavedTimestamps: {},
+  }));
 
-    return {
-      instituteName: 'D. Y. Patil College of Engineering Akurdi Pune',
-      department: currentFaculty.department || 'Artificial Intelligence & Data Science',
-      acadYearSemester: '2026 - 2027 / Sem 1 & 2',
-      facultyName: currentFaculty.name || 'Dr. Manasi Karajgar',
-      designation: currentFaculty.title || 'Assistant Professor',
-      appointmentType: 'Approved / Permanent',
-      dateOfJoining: currentFaculty.doj || '14/07/2017',
-      rows: INITIAL_KRA_KPI_ROWS,
-      rolesAndResponsibilities: DEFAULT_ROLES_RESPONSIBILITIES,
-      additionalGoalsAndPlans: DEFAULT_ADDITIONAL_GOALS_PLANS,
-      facultySignatureDate: new Date().toLocaleDateString('en-GB', {
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric',
-      }),
-      supervisorName: 'Dr. Vinayak Kottawar',
-      supervisorDesignation: 'Head of Department (AI&DS)',
-      principalName: 'Dr. Mrs. P. Malathi',
-      lastSavedTimestamps: {},
-    };
-  });
-
-  // Sync state if active faculty changes
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(storageKey);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed.rows?.[0]?.kpiSemester1?.includes('Machine Learning (TE AI&DS')) {
-          localStorage.removeItem(storageKey);
-        } else {
-          setFormData(parsed);
-          setDirtySections(new Set());
-          return;
+    let active = true;
+
+    const loadPlan = async () => {
+      setBackendLoading(true);
+      setBackendError(null);
+      setBackendFormId(null);
+      setBackendStatus(null);
+
+      try {
+        const signedInProfile = await getMyProfile();
+        if (!signedInProfile.institution_id) {
+          throw new Error('Your account is not assigned to an institution. Contact the Admin.');
         }
+
+        const cycle = await getActiveAppraisalCycle(signedInProfile.institution_id);
+        if (!cycle) {
+          throw new Error('There is no active appraisal cycle configured by the Admin.');
+        }
+
+        const facultyProfile =
+          currentUserRole === 'Faculty'
+            ? signedInProfile
+            : await getProfileById(currentFaculty.id);
+
+        let form;
+        if (currentUserRole === 'Faculty') {
+          if (!facultyProfile.department_id) {
+            throw new Error('Your account is not assigned to a department. Contact the Admin.');
+          }
+          const template = await getFacultyTemplate(cycle.id);
+          if (!template) {
+            throw new Error('The Admin has not published a Faculty KRA/KPI template for this cycle.');
+          }
+          form = await getOrCreateFacultyKraKpiForm(
+            cycle.id,
+            template.id,
+            facultyProfile.department_id
+          );
+        } else {
+          form = await getFacultyKraKpiFormForFaculty(currentFaculty.id, cycle.id);
+          if (!form) {
+            throw new Error('No Faculty KRA/KPI plan exists for this person in the active cycle.');
+          }
+        }
+
+        const items = await listKraKpiItems(form.id);
+        const itemIds = items.map((item) => item.id).filter((id): id is string => Boolean(id));
+        const reviews = await listKraKpiReviews(itemIds);
+        const itemsByKey = new Map(items.map((item) => [item.item_key, item]));
+        const reviewsByItem = new Map<string, typeof reviews>();
+        reviews.forEach((review) => {
+          const current = reviewsByItem.get(review.item_id) ?? [];
+          current.push(review);
+          reviewsByItem.set(review.item_id, current);
+        });
+
+        const metadata = form.form_metadata ?? {};
+        const joinedDate = facultyProfile.joining_date
+          ? new Date(facultyProfile.joining_date + 'T00:00:00').toLocaleDateString('en-GB')
+          : '';
+
+        if (!active) return;
+
+        setBackendFormId(form.id);
+        setBackendStatus(form.status);
+        setFormData((previous) => ({
+          ...previous,
+          instituteName: facultyProfile.institutions?.name ?? '',
+          department: facultyProfile.departments?.name ?? currentFaculty.department,
+          acadYearSemester: cycle.academic_year,
+          facultyName: facultyProfile.full_name,
+          designation: facultyProfile.designation ?? '',
+          appointmentType: typeof metadata.appointmentType === 'string' ? metadata.appointmentType : '',
+          dateOfJoining: joinedDate,
+          rows: previous.rows.map((row) => {
+            const record = itemsByKey.get(row.id);
+            const itemReviews = record?.id ? reviewsByItem.get(record.id) ?? [] : [];
+            return {
+              ...row,
+              kpiSemester1: record?.planned_semester_1 ?? '',
+              reviewSupervisorSem1:
+                itemReviews.find((review) => review.review_period === 'semester_1')?.review_value ?? '',
+              reviewSupervisorSem2:
+                itemReviews.find((review) => review.review_period === 'semester_2')?.review_value ?? '',
+            };
+          }),
+          rolesAndResponsibilities:
+            typeof metadata.rolesAndResponsibilities === 'string' ? metadata.rolesAndResponsibilities : '',
+          additionalGoalsAndPlans:
+            typeof metadata.additionalGoalsAndPlans === 'string' ? metadata.additionalGoalsAndPlans : '',
+          facultySignatureDate:
+            typeof metadata.facultySignatureDate === 'string' ? metadata.facultySignatureDate : '',
+          supervisorName: typeof metadata.supervisorName === 'string' ? metadata.supervisorName : '',
+          supervisorDesignation:
+            typeof metadata.supervisorDesignation === 'string' ? metadata.supervisorDesignation : '',
+          principalName: typeof metadata.principalName === 'string' ? metadata.principalName : '',
+          lastSavedTimestamps:
+            metadata.lastSavedTimestamps && typeof metadata.lastSavedTimestamps === 'object'
+              ? (metadata.lastSavedTimestamps as Record<string, string>)
+              : {},
+        }));
+        setDirtySections(new Set());
+        setSavedSectionsInSession(new Set());
+      } catch (error) {
+        if (!active) return;
+        const message =
+          error instanceof Error ? error.message : 'Unable to load the Faculty KRA/KPI plan.';
+        setBackendError(message);
+      } finally {
+        if (active) setBackendLoading(false);
       }
-      setFormData((prev) => ({
-        ...prev,
-        facultyName: currentFaculty.name,
-        department: currentFaculty.department,
-        designation: currentFaculty.title,
-        dateOfJoining: currentFaculty.doj || '14/07/2017',
-        rows: INITIAL_KRA_KPI_ROWS,
-        rolesAndResponsibilities: '',
-        additionalGoalsAndPlans: '',
-      }));
-      setDirtySections(new Set());
-    } catch (e) {
-      console.error('Error switching faculty draft', e);
-    }
-  }, [currentFaculty.id, currentFaculty.name, currentFaculty.department, currentFaculty.title, currentFaculty.doj, storageKey]);
+    };
+
+    void loadPlan();
+    return () => {
+      active = false;
+    };
+  }, [
+    currentFaculty.id,
+    currentFaculty.name,
+    currentFaculty.department,
+    currentFaculty.title,
+    currentFaculty.doj,
+    currentUserRole,
+  ]);
 
   // Formatted timestamp helper
   const getNowFormatted = () => {
@@ -208,8 +299,74 @@ export const KraKpiFormScreen: React.FC<KraKpiFormScreenProps> = ({
     }
   };
 
-  // Save specific section draft
-  const handleSaveSectionDraft = (sectionKey: string, sectionTitle: string) => {
+  const persistKraKpiState = async (state: KraKpiFormState) => {
+    if (!backendFormId) {
+      throw new Error('The Faculty KRA/KPI form is not ready for database saving.');
+    }
+    if (currentUserRole === 'Reporting Officer') {
+      const reviewer = await getMyProfile();
+      const items = await listKraKpiItems(backendFormId);
+      const itemsByKey = new Map(items.map((item) => [item.item_key, item]));
+      const reviewsToSave = state.rows.flatMap((row) => {
+        const item = itemsByKey.get(row.id);
+        if (!item?.id) return [];
+        return [
+          {
+            item_id: item.id,
+            reviewer_user_id: reviewer.id,
+            review_period: 'semester_1' as const,
+            review_value: row.reviewSupervisorSem1 || null,
+            comments: null,
+          },
+          {
+            item_id: item.id,
+            reviewer_user_id: reviewer.id,
+            review_period: 'semester_2' as const,
+            review_value: row.reviewSupervisorSem2 || null,
+            comments: null,
+          },
+        ];
+      });
+      for (const review of reviewsToSave) {
+        await saveKraKpiReview(review);
+      }
+      return;
+    }
+
+    if (currentUserRole !== 'Faculty' || backendStatus !== 'draft') {
+      throw new Error('Only the Faculty owner can edit a Draft KRA/KPI plan.');
+    }
+
+    await saveKraKpiItems(
+      backendFormId,
+      state.rows.map((row, index) => ({
+        form_id: backendFormId,
+        item_key: row.id,
+        serial_number: row.sNo,
+        category_name: row.category,
+        category_number: row.categoryNumber,
+        kra_description: row.kra,
+        planned_semester_1: row.kpiSemester1 || null,
+        planned_semester_2: null,
+        faculty_remarks: null,
+        display_order: index,
+      }))
+    );
+
+    await saveKraKpiFormMetadata(backendFormId, {
+      appointmentType: state.appointmentType,
+      rolesAndResponsibilities: state.rolesAndResponsibilities,
+      additionalGoalsAndPlans: state.additionalGoalsAndPlans,
+      facultySignatureDate: state.facultySignatureDate,
+      supervisorName: state.supervisorName,
+      supervisorDesignation: state.supervisorDesignation,
+      principalName: state.principalName,
+      lastSavedTimestamps: state.lastSavedTimestamps,
+    });
+  };
+
+  // Save specific section draft directly to Supabase.
+  const handleSaveSectionDraft = async (sectionKey: string, sectionTitle: string) => {
     const timestamp = getNowFormatted();
     const updatedState: KraKpiFormState = {
       ...formData,
@@ -220,24 +377,23 @@ export const KraKpiFormScreen: React.FC<KraKpiFormScreenProps> = ({
       },
     };
 
-    setFormData(updatedState);
-    setSavedSectionsInSession((prev) => new Set(prev).add(sectionKey));
-    setDirtySections((prev) => {
-      const next = new Set(prev);
-      next.delete(sectionKey);
-      return next;
-    });
     try {
-      localStorage.setItem(storageKey, JSON.stringify(updatedState));
-      onShowToast(`Draft saved successfully: ${sectionTitle}`);
-    } catch (err) {
-      console.error('Failed to save draft to localStorage', err);
-      onShowToast(`Section draft updated in session.`);
+      await persistKraKpiState(updatedState);
+      setFormData(updatedState);
+      setSavedSectionsInSession((prev) => new Set(prev).add(sectionKey));
+      setDirtySections((prev) => {
+        const next = new Set(prev);
+        next.delete(sectionKey);
+        return next;
+      });
+      onShowToast('Draft saved to the database: ' + sectionTitle);
+    } catch (error) {
+      onShowToast(error instanceof Error ? error.message : 'Unable to save the KRA/KPI draft.');
     }
   };
 
-  // Save all sections as draft
-  const handleSaveAllDraft = () => {
+  // Save all sections as draft.
+  const handleSaveAllDraft = async () => {
     const timestamp = getNowFormatted();
     const allTimestamps: Record<string, string> = {
       ...formData.lastSavedTimestamps,
@@ -258,15 +414,14 @@ export const KraKpiFormScreen: React.FC<KraKpiFormScreenProps> = ({
       lastSavedTimestamps: allTimestamps,
     };
 
-    setFormData(updatedState);
-    setSavedSectionsInSession(new Set(ALL_SECTION_IDS));
-    setDirtySections(new Set());
     try {
-      localStorage.setItem(storageKey, JSON.stringify(updatedState));
-      onShowToast('Complete KRA & KPI Form saved as draft successfully!');
-    } catch (err) {
-      console.error(err);
-      onShowToast('Form state updated.');
+      await persistKraKpiState(updatedState);
+      setFormData(updatedState);
+      setSavedSectionsInSession(new Set(ALL_SECTION_IDS));
+      setDirtySections(new Set());
+      onShowToast('Complete KRA & KPI Faculty plan saved to the database.');
+    } catch (error) {
+      onShowToast(error instanceof Error ? error.message : 'Unable to save the KRA/KPI plan.');
     }
   };
 
@@ -276,12 +431,10 @@ export const KraKpiFormScreen: React.FC<KraKpiFormScreenProps> = ({
   };
 
   // Perform clearing when confirmed in modal
-  const handleConfirmClearAll = () => {
-    const clearedRows = formData.rows.map((r) => ({
-      ...r,
+  const handleConfirmClearAll = async () => {
+    const clearedRows = formData.rows.map((row) => ({
+      ...row,
       kpiSemester1: '',
-      reviewSupervisorSem1: '',
-      reviewSupervisorSem2: '',
     }));
 
     const clearedState: KraKpiFormState = {
@@ -290,20 +443,20 @@ export const KraKpiFormScreen: React.FC<KraKpiFormScreenProps> = ({
       rolesAndResponsibilities: '',
       additionalGoalsAndPlans: '',
       lastSavedTimestamps: {
-        lastOverall: `Cleared on ${getNowFormatted()}`,
+        lastOverall: 'Cleared on ' + getNowFormatted(),
       },
     };
 
-    setFormData(clearedState);
-    setSavedSectionsInSession(new Set());
-    setDirtySections(new Set());
     try {
-      localStorage.setItem(storageKey, JSON.stringify(clearedState));
-    } catch (e) {
-      console.error('Failed to clear localStorage', e);
+      await persistKraKpiState(clearedState);
+      setFormData(clearedState);
+      setSavedSectionsInSession(new Set());
+      setDirtySections(new Set());
+      setShowClearConfirmModal(false);
+      onShowToast('Draft KRA/KPI plan cleared in the database.');
+    } catch (error) {
+      onShowToast(error instanceof Error ? error.message : 'Unable to clear the KRA/KPI draft.');
     }
-    setShowClearConfirmModal(false);
-    onShowToast('All sections cleared successfully.');
   };
 
   // Modal actions for unsaved alert
@@ -410,6 +563,33 @@ export const KraKpiFormScreen: React.FC<KraKpiFormScreenProps> = ({
     }));
   };
 
+  const handleSubmitFacultyPlan = async () => {
+    if (!backendFormId) {
+      onShowToast('The KRA/KPI form is not ready for submission.');
+      return;
+    }
+    try {
+      await persistKraKpiState(formData);
+      await addKraKpiSignoff(backendFormId, 'faculty');
+      await submitKraKpiForm(backendFormId);
+      setBackendStatus('submitted');
+      onShowToast('Faculty KRA/KPI plan submitted and locked for Faculty editing.');
+    } catch (error) {
+      onShowToast(error instanceof Error ? error.message : 'Unable to submit the KRA/KPI plan.');
+    }
+  };
+
+  const handleRecordHodSignoff = async () => {
+    if (!backendFormId) return;
+    try {
+      await persistKraKpiState(formData);
+      await addKraKpiSignoff(backendFormId, 'reporting_officer');
+      onShowToast('HoD KRA/KPI review sign-off recorded.');
+    } catch (error) {
+      onShowToast(error instanceof Error ? error.message : 'Unable to record HoD sign-off.');
+    }
+  };
+
   // Group rows by criteria
   const criteria1Rows = formData.rows.filter((r) => r.categoryNumber === 1);
   const criteria2Rows = formData.rows.filter((r) => r.categoryNumber === 2);
@@ -471,6 +651,7 @@ export const KraKpiFormScreen: React.FC<KraKpiFormScreenProps> = ({
               <td className="p-2 border-r border-slate-200 align-top">
                 <textarea
                   rows={2}
+                  readOnly={currentUserRole !== 'Faculty' || backendStatus !== 'draft'}
                   value={row.kpiSemester1}
                   onChange={(e) => handleUpdateRow(row.id, 'kpiSemester1', e.target.value)}
                   placeholder="Enter planned KPI target for Sem 1..."
@@ -480,6 +661,7 @@ export const KraKpiFormScreen: React.FC<KraKpiFormScreenProps> = ({
               <td className="p-2 border-r border-slate-200 align-top">
                 <textarea
                   rows={2}
+                  readOnly={currentUserRole !== 'Reporting Officer'}
                   value={row.reviewSupervisorSem1}
                   onChange={(e) =>
                     handleUpdateRow(row.id, 'reviewSupervisorSem1', e.target.value)
@@ -491,6 +673,7 @@ export const KraKpiFormScreen: React.FC<KraKpiFormScreenProps> = ({
               <td className="p-2 align-top">
                 <textarea
                   rows={2}
+                  readOnly={currentUserRole !== 'Reporting Officer'}
                   value={row.reviewSupervisorSem2}
                   onChange={(e) =>
                     handleUpdateRow(row.id, 'reviewSupervisorSem2', e.target.value)
@@ -505,6 +688,132 @@ export const KraKpiFormScreen: React.FC<KraKpiFormScreenProps> = ({
       </table>
     </div>
   );
+
+  if (currentUserRole === 'Reporting Officer') {
+    return (
+      <div className="w-full space-y-4">
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <h2 className="text-base font-bold text-slate-900">HoD KRA/KPI review</h2>
+          <p className="mt-1 text-sm text-slate-600">
+            Faculty planned KPI values are read-only. Enter supervisor review values for each semester.
+          </p>
+          {backendLoading && <p className="mt-2 text-sm text-slate-600">Loading Faculty plan…</p>}
+          {backendError && <p className="mt-2 text-sm text-rose-700">{backendError}</p>}
+        </div>
+        {backendFormId && !backendLoading && !backendError && (
+          <>
+            <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+              <table className="min-w-full text-xs">
+                <thead className="bg-slate-50 text-slate-700">
+                  <tr>
+                    <th className="p-3 text-left">Item</th>
+                    <th className="p-3 text-left">KRA</th>
+                    <th className="p-3 text-left">Faculty planned KPI</th>
+                    <th className="p-3 text-left">HoD review Sem 1</th>
+                    <th className="p-3 text-left">HoD review Sem 2</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {formData.rows.map((row) => (
+                    <tr key={row.id} className="border-t border-slate-100 align-top">
+                      <td className="p-3 font-semibold">{row.sNo}</td>
+                      <td className="p-3 min-w-[260px]">{row.kra}</td>
+                      <td className="p-3 min-w-[220px] whitespace-pre-wrap">{row.kpiSemester1}</td>
+                      <td className="p-2 min-w-[220px]">
+                        <textarea
+                          rows={2}
+                          value={row.reviewSupervisorSem1}
+                          onChange={(event) => handleUpdateRow(row.id, 'reviewSupervisorSem1', event.target.value)}
+                          className="w-full rounded-lg border border-slate-200 p-2 text-xs"
+                          placeholder="HoD review for Semester 1"
+                        />
+                      </td>
+                      <td className="p-2 min-w-[220px]">
+                        <textarea
+                          rows={2}
+                          value={row.reviewSupervisorSem2}
+                          onChange={(event) => handleUpdateRow(row.id, 'reviewSupervisorSem2', event.target.value)}
+                          className="w-full rounded-lg border border-slate-200 p-2 text-xs"
+                          placeholder="HoD review for Semester 2"
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={handleSaveAllDraft}
+                className="rounded-lg bg-blue-700 px-4 py-2 text-xs font-bold text-white"
+              >
+                Save HoD reviews
+              </button>
+              <button
+                type="button"
+                onClick={handleRecordHodSignoff}
+                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700"
+              >
+                Record HoD sign-off
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    );
+  }
+
+  if (
+    backendLoading ||
+    backendError ||
+    currentUserRole === 'Reviewing Officer' ||
+    currentUserRole === 'Admin' ||
+    (currentUserRole === 'Faculty' && backendStatus === 'submitted')
+  ) {
+    return (
+      <div className="w-full space-y-4">
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <h2 className="text-base font-bold text-slate-900">Faculty KRA/KPI plan</h2>
+          {backendLoading && <p className="mt-2 text-sm text-slate-600">Loading the database record…</p>}
+          {backendError && <p className="mt-2 text-sm text-rose-700">{backendError}</p>}
+          {!backendLoading && !backendError && (
+            <p className="mt-2 text-sm text-slate-600">
+              {currentUserRole === 'Faculty'
+                ? 'This submitted Faculty plan is locked for editing.'
+                : 'Read-only department access. Faculty planned values are not editable here.'}
+            </p>
+          )}
+        </div>
+        {backendFormId && !backendLoading && !backendError && (
+          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+            <table className="min-w-full text-xs">
+              <thead className="bg-slate-50 text-slate-700">
+                <tr>
+                  <th className="p-3 text-left">Item</th>
+                  <th className="p-3 text-left">KRA</th>
+                  <th className="p-3 text-left">Faculty planned KPI</th>
+                  <th className="p-3 text-left">HoD review Sem 1</th>
+                  <th className="p-3 text-left">HoD review Sem 2</th>
+                </tr>
+              </thead>
+              <tbody>
+                {formData.rows.map((row) => (
+                  <tr key={row.id} className="border-t border-slate-100 align-top">
+                    <td className="p-3 font-semibold">{row.sNo}</td>
+                    <td className="p-3 min-w-[260px]">{row.kra}</td>
+                    <td className="p-3 min-w-[220px] whitespace-pre-wrap">{row.kpiSemester1}</td>
+                    <td className="p-3 min-w-[180px] whitespace-pre-wrap">{row.reviewSupervisorSem1}</td>
+                    <td className="p-3 min-w-[180px] whitespace-pre-wrap">{row.reviewSupervisorSem2}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="w-full space-y-5">
@@ -1533,6 +1842,14 @@ export const KraKpiFormScreen: React.FC<KraKpiFormScreenProps> = ({
                 >
                   <Save className="w-3.5 h-3.5 text-blue-700" />
                   <span>Save All Drafts</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSubmitFacultyPlan}
+                  className="px-3.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>Submit Faculty Plan</span>
                 </button>
               </div>
 

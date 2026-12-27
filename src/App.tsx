@@ -62,15 +62,16 @@ import { PdfReportScreen } from './components/Screens/PdfReportScreen';
 import { ReviewerQueueScreen } from './components/Screens/ReviewerQueueScreen';
 import { AdminManagementScreen } from './components/Screens/AdminManagementScreen';
 import { DepartmentPerformanceScreen } from './components/Screens/DepartmentPerformanceScreen';
+import { signOut } from './services/authService';
 
 export default function App() {
   // User Management State (5 Faculty Cadres + HoD/Reporting + Reviewing Officer + Admin)
-  const [systemUsers, setSystemUsers] = useState<UserProfile[]>(SYSTEM_USERS);
+  const [systemUsers, setSystemUsers] = useState<UserProfile[]>([]);
 
   // Navigation & Authentication State
-  const [currentScreen, setCurrentScreen] = useState<string>('2');
+  const [currentScreen, setCurrentScreen] = useState<string>('1');
   const [navigationHistory, setNavigationHistory] = useState<string[]>([]);
-  const [isLoggedIn, setIsLoggedIn] = useState<boolean>(true);
+  const [isLoggedIn, setIsLoggedIn] = useState<boolean>(false);
   const [isMobileNavOpen, setIsMobileNavOpen] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState<string>('');
@@ -85,26 +86,26 @@ export default function App() {
     useState<string>('sec-1');
 
   // Data States
-  const [kpiList, setKpiList] = useState<KpiItem[]>(INITIAL_KPIS);
+  const [kpiList, setKpiList] = useState<KpiItem[]>([]);
   const [teachingRecords, setTeachingRecords] = useState<
     Record<string, Record<string, AppraisalRecord[]>>
-  >(INITIAL_TEACHING_RECORDS);
+  >({});
   const [evidenceList, setEvidenceList] =
-    useState<EvidenceItem[]>(INITIAL_EVIDENCE);
+    useState<EvidenceItem[]>([]);
   const [scoringData, setScoringData] = useState<
     Record<string, ScoringCriterion[]>
-  >(SCORING_CRITERIA);
+  >({});
   const [workflowStages, setWorkflowStages] = useState<
     Record<string, WorkflowStage[]>
-  >(WORKFLOW_STAGES);
+  >({});
   const [facultySummaries, setFacultySummaries] =
-    useState<FacultyAppraisalSummary[]>(FACULTY_SUMMARIES);
+    useState<FacultyAppraisalSummary[]>([]);
   const [auditRemarks, setAuditRemarks] =
-    useState<AuditRemark[]>(AUDIT_REMARKS);
+    useState<AuditRemark[]>([]);
   const [announcements, setAnnouncements] =
-    useState<BulletinAnnouncement[]>(INITIAL_ANNOUNCEMENTS);
+    useState<BulletinAnnouncement[]>([]);
   const [deadlines, setDeadlines] =
-    useState<InstitutionalDeadline[]>(INITIAL_DEADLINES);
+    useState<InstitutionalDeadline[]>([]);
   const [customCategories, setCustomCategories] = useState<string[]>([
     'Student Welfare',
     'Patent / IPR',
@@ -244,43 +245,15 @@ export default function App() {
     }
   };
 
-  const handleRoleLogin = (role: UserRole) => {
-    const matchedUser =
-      systemUsers.find((u) => u.role === role) || systemUsers[0];
-    setCurrentUser(matchedUser);
-    if (matchedUser.role === 'Faculty') {
-      setActiveFacultyId(matchedUser.id);
-    }
-    setIsLoggedIn(true);
-    setCurrentScreen('2');
+  const handleRoleLogin = (_role: UserRole) => {
+    showToast('Choose your role through your approved account credentials. Manual role switching is disabled.');
   };
 
-  // New User Registration Handler
-  const handleRegisterNewUser = (newUser: UserProfile) => {
-    setSystemUsers((prev) => [...prev, newUser]);
-    setCurrentUser(newUser);
-    setActiveFacultyId(newUser.id);
-
-    // Create summary entry
-    const newSummary: FacultyAppraisalSummary = {
-      facultyId: newUser.id,
-      facultyName: newUser.name,
-      department: newUser.department,
-      designation: `${newUser.title} (${newUser.cadre || 'Cadre'})`,
-      currentStage: 1,
-      status: 'Draft',
-      totalClaimed: 0,
-      totalRoAssessed: 0,
-      totalReviewingOfficer: 0,
-      maxPossible: 500,
-      grade: 'Pending Review',
-      lastUpdated: 'Today',
-    };
-    setFacultySummaries((prev) => [...prev, newSummary]);
-
-    // Navigate to dashboard
-    setCurrentScreen('2');
-    showToast(`Account successfully created for ${newUser.name}!`);
+  // A registration request never logs in automatically. An Admin must approve it first.
+  const handleRegisterNewUser = () => {
+    setIsLoggedIn(false);
+    setCurrentScreen('1');
+    showToast('Registration submitted. Sign in after an Admin approves the Faculty account.');
   };
 
   // User Profile Update Handler (including avatarUrl)
@@ -304,15 +277,12 @@ export default function App() {
   const currentFacultyKpis = kpiList.filter(
     (k) => k.facultyId === activeFacultyId
   );
-  const currentFacultyRecords =
-    teachingRecords[activeFacultyId] || teachingRecords['fac_ap'] || {};
+  const currentFacultyRecords = teachingRecords[activeFacultyId] || {};
   const currentFacultyEvidence = evidenceList.filter(
     (e) => e.facultyId === activeFacultyId
   );
-  const currentFacultyScoring =
-    scoringData[activeFacultyId] || scoringData['fac_ap'] || [];
-  const currentFacultyWorkflow =
-    workflowStages[activeFacultyId] || workflowStages['fac_ap'] || [];
+  const currentFacultyScoring = scoringData[activeFacultyId] || [];
+  const currentFacultyWorkflow = workflowStages[activeFacultyId] || [];
   const currentFacultyRemarks = auditRemarks.filter(
     (r) => r.facultyId === activeFacultyId
   );
@@ -643,16 +613,16 @@ export default function App() {
       {currentScreen === '1' ? (
         <LoginScreen
           onLoginSuccess={(role, user) => {
-            if (user) {
-              setCurrentUser(user);
-              if (user.role === 'Faculty') {
-                setActiveFacultyId(user.id);
-              }
-              setIsLoggedIn(true);
-              setCurrentScreen('2');
-            } else {
+            if (!user) {
               handleRoleLogin(role);
+              return;
             }
+            setCurrentUser(user);
+            setSystemUsers([user]);
+            if (user.role === 'Faculty') setActiveFacultyId(user.id);
+            setIsLoggedIn(true);
+            setNavigationHistory([]);
+            setCurrentScreen('2');
           }}
           currentUserRole={currentUser.role}
           systemUsers={systemUsers}
@@ -683,7 +653,11 @@ export default function App() {
             currentUser={currentUser}
             currentUserRole={currentUser.role}
             onLogout={() => {
+              void signOut().catch((error) =>
+                showToast(error instanceof Error ? error.message : 'Unable to sign out.')
+              );
               setIsLoggedIn(false);
+              setSystemUsers([]);
               setCurrentScreen('1');
               setNavigationHistory([]);
               showToast('Logged out of system.');

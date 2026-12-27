@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   UserPlus,
@@ -17,11 +17,14 @@ import {
   Info,
   AlertCircle,
 } from 'lucide-react';
-import { UserProfile, FacultyCadre } from '../../types';
+import { FacultyCadre } from '../../types';
+import { registerFaculty } from '../../services/authService';
+import { listActiveDepartments } from '../../services/profileService';
+import type { DepartmentRecord } from '../../types/database';
 import { DypatilLogo } from '../Common/DypatilLogo';
 
 interface RegisterScreenProps {
-  onRegisterSuccess: (newUser: UserProfile) => void;
+  onRegisterSuccess: () => void;
   onBackToLogin: () => void;
   onShowToast: (msg: string) => void;
 }
@@ -36,15 +39,15 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
 
   // b. Current Designation
   const [designation, setDesignation] = useState<{
-    cadre: FacultyCadre;
+    cadre: FacultyCadre | null;
     title: string;
   }>({
-    cadre: 'AP',
-    title: 'Assistant Professor',
+    cadre: null,
+    title: '',
   });
 
   // c. Gender
-  const [gender, setGender] = useState<'Male' | 'Female' | 'Other'>('Female');
+  const [gender, setGender] = useState<'Male' | 'Female' | 'Other' | ''>('');
 
   // d. Profile picture upload option
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
@@ -60,9 +63,9 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   // f. Department
-  const [department, setDepartment] = useState(
-    'Artificial Intelligence and Data Science'
-  );
+  const [department, setDepartment] = useState('');
+  const [departments, setDepartments] = useState<DepartmentRecord[]>([]);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   // g. Date of Birth (dd/mm/yyyy)
   const [dob, setDob] = useState('');
@@ -71,15 +74,29 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
   const [doj, setDoj] = useState('');
 
   // i. Teaching/Industry Exp (In years)
-  const [expDypec, setExpDypec] = useState<string>('3.0');
-  const [expOutside, setExpOutside] = useState<string>('2.0');
-  const [expIndustry, setExpIndustry] = useState<string>('1.0');
+  const [expDypec, setExpDypec] = useState<string>('');
+  const [expOutside, setExpOutside] = useState<string>('');
+  const [expIndustry, setExpIndustry] = useState<string>('');
 
   // j. Academic Qualification(s)
   const [qualifications, setQualifications] = useState('');
 
   // k. Specialization(s)
   const [specializations, setSpecializations] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    listActiveDepartments()
+      .then((records) => {
+        if (active) setDepartments(records);
+      })
+      .catch((error) => {
+        onShowToast(error instanceof Error ? error.message : 'Unable to load departments.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [onShowToast]);
 
   const designationsList: { cadre: FacultyCadre; label: string }[] = [
     { cadre: 'P', label: 'Professor' },
@@ -111,7 +128,15 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const toIsoDate = (value: string): string | null => {
+    if (!value.trim()) return null;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+    const match = value.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+    if (!match) return null;
+    return match[3] + '-' + match[2] + '-' + match[1];
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
     if (!facultyName.trim()) {
@@ -135,40 +160,38 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
       return;
     }
 
-    // Compute initials
-    const parts = facultyName.trim().split(' ');
-    const initials =
-      parts.length > 1
-        ? `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase()
-        : facultyName.slice(0, 2).toUpperCase();
+    if ((dob && !toIsoDate(dob)) || (doj && !toIsoDate(doj))) {
+      onShowToast('Enter dates in YYYY-MM-DD or DD/MM/YYYY format.');
+      return;
+    }
 
-    const newUser: UserProfile = {
-      id: `fac_reg_${Date.now()}`,
-      name: facultyName.trim(),
-      email: officialEmail.trim(),
-      officialEmail: officialEmail.trim(),
-      personalEmail: personalEmail.trim() || undefined,
-      role: 'Faculty',
-      title: designation.title,
-      cadre: designation.cadre,
-      gender,
-      department,
-      avatarInitials: initials,
-      avatarUrl: avatarPreview || undefined,
-      dob: dob || '01/01/1990',
-      doj: doj || '01/08/2022',
-      experience: {
-        inDypec: parseFloat(expDypec) || 0,
-        outside: parseFloat(expOutside) || 0,
-        industry: parseFloat(expIndustry) || 0,
-        total: parseFloat(totalExperience) || 0,
-      },
-      qualifications: qualifications.trim() || 'M.Tech / M.E.',
-      specializations: specializations.trim() || 'Computer Science & Engineering',
-    };
+    setIsSubmitting(true);
+    try {
+      await registerFaculty({
+        fullName: facultyName.trim(),
+        officialEmail: officialEmail.trim(),
+        password,
+        departmentId: department || null,
+        personalEmail: personalEmail.trim() || null,
+        designation: designation.title || null,
+        cadre: designation.cadre,
+        gender: gender || null,
+        dateOfBirth: toIsoDate(dob),
+        joiningDate: toIsoDate(doj),
+        experienceInInstitution: expDypec.trim() ? Number(expDypec) : null,
+        experienceOutsideInstitution: expOutside.trim() ? Number(expOutside) : null,
+        industryExperience: expIndustry.trim() ? Number(expIndustry) : null,
+        qualifications: qualifications.trim() || null,
+        specializations: specializations.trim() || null,
+      });
 
-    onRegisterSuccess(newUser);
-    onShowToast(`Registration successful! Welcome Dr./Prof. ${newUser.name}`);
+      onRegisterSuccess();
+      onShowToast('Registration submitted. Your account will be assigned the Faculty role and remain pending until Admin approval.');
+    } catch (error) {
+      onShowToast(error instanceof Error ? error.message : 'Unable to submit registration.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -275,7 +298,7 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">
-                      c. Gender <span className="text-rose-500">*</span>
+                      c. Gender <span className="text-slate-400 text-[10px]">(optional)</span>
                     </label>
                     <div className="flex items-center gap-4 py-2">
                       {(['Male', 'Female', 'Other'] as const).map((g) => (
@@ -298,16 +321,19 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
 
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">
-                      f. Department <span className="text-rose-500">*</span>
+                      f. Department <span className="text-slate-400 text-[10px]">(optional)</span>
                     </label>
                     <select
                       value={department}
                       onChange={(e) => setDepartment(e.target.value)}
                       className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 font-medium"
                     >
-                      <option value="Artificial Intelligence and Data Science">
-                        Artificial Intelligence and Data Science
-                      </option>
+                      <option value="">Select department</option>
+                      {departments.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.name}
+                        </option>
+                      ))}
                     </select>
                   </div>
                 </div>
@@ -642,10 +668,10 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
 
             <button
               type="submit"
-              className="w-full sm:w-auto px-6 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold shadow-md hover:shadow-lg transition flex items-center justify-center gap-2 cursor-pointer"
+              disabled={isSubmitting}\n              className="w-full sm:w-auto px-6 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-bold shadow-md hover:shadow-lg transition flex items-center justify-center gap-2 cursor-pointer"
             >
               <UserPlus className="w-4 h-4" />
-              <span>Complete Faculty Registration</span>
+              <span>{isSubmitting ? 'Submitting…' : 'Submit Faculty Registration'}</span>
             </button>
           </div>
         </form>
