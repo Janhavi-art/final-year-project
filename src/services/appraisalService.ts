@@ -130,15 +130,23 @@ export async function saveAppraisalActivity(
     display_order: activity.display_order,
   };
 
-  const query = activity.id
-    ? supabase
-        .from('appraisal_activity_entries')
-        .update(payload)
-        .eq('id', activity.id)
-        .eq('appraisal_id', activity.appraisal_id)
-    : supabase.from('appraisal_activity_entries').insert(payload);
+  if (activity.id) {
+    const { data, error } = await supabase
+      .from('appraisal_activity_entries')
+      .update(payload)
+      .eq('id', activity.id)
+      .eq('appraisal_id', activity.appraisal_id)
+      .select('*')
+      .single();
+    if (error) throw error;
+    return data as AppraisalActivityRecord;
+  }
 
-  const { data, error } = await query.select('*').single();
+  const { data, error } = await supabase
+    .from('appraisal_activity_entries')
+    .insert(payload)
+    .select('*')
+    .single();
   if (error) throw error;
   return data as AppraisalActivityRecord;
 }
