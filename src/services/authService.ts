@@ -86,6 +86,11 @@ export async function signInWithPassword(
 
   if (requestError) throw requestError;
 
+  if (profileRecord.account_status !== 'approved') {
+    const { error: signOutError } = await getSupabaseClient().auth.signOut();
+    if (signOutError) throw signOutError;
+  }
+
   return {
     profile: profileRecord,
     status: profileRecord.account_status,
