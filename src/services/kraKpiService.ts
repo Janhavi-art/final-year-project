@@ -180,3 +180,34 @@ export async function submitKraKpiForm(
   if (error) throw error;
   return data as KraKpiFormRecord;
 }
+
+export async function getFacultyKraKpiFormForFaculty(
+  facultyUserId: string,
+  cycleId: string
+): Promise<KraKpiFormRecord | null> {
+  const { data, error } = await getSupabaseClient()
+    .from('kra_kpi_forms')
+    .select('*')
+    .eq('faculty_user_id', facultyUserId)
+    .eq('cycle_id', cycleId)
+    .maybeSingle();
+
+  if (error) throw error;
+  return (data as KraKpiFormRecord | null) ?? null;
+}
+
+export async function saveKraKpiFormMetadata(
+  formId: string,
+  formMetadata: Record<string, unknown>
+): Promise<KraKpiFormRecord> {
+  const { data, error } = await getSupabaseClient()
+    .from('kra_kpi_forms')
+    .update({ form_metadata: formMetadata })
+    .eq('id', formId)
+    .eq('status', 'draft')
+    .select('*')
+    .single();
+
+  if (error) throw error;
+  return data as KraKpiFormRecord;
+}
