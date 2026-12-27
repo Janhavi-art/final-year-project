@@ -297,8 +297,44 @@ export const KraKpiFormScreen: React.FC<KraKpiFormScreenProps> = ({
     }
   };
 
-  // Save specific section draft
-  const handleSaveSectionDraft = (sectionKey: string, sectionTitle: string) => {
+  const persistKraKpiState = async (state: KraKpiFormState) => {
+    if (!backendFormId) {
+      throw new Error('The Faculty KRA/KPI form is not ready for database saving.');
+    }
+    if (currentUserRole !== 'Faculty' || backendStatus !== 'draft') {
+      throw new Error('Only the Faculty owner can edit a Draft KRA/KPI form.');
+    }
+
+    await saveKraKpiItems(
+      backendFormId,
+      state.rows.map((row, index) => ({
+        form_id: backendFormId,
+        item_key: row.id,
+        serial_number: row.sNo,
+        category_name: row.category,
+        category_number: row.categoryNumber,
+        kra_description: row.kra,
+        planned_semester_1: row.kpiSemester1 || null,
+        planned_semester_2: null,
+        faculty_remarks: null,
+        display_order: index,
+      }))
+    );
+
+    await saveKraKpiFormMetadata(backendFormId, {
+      appointmentType: state.appointmentType,
+      rolesAndResponsibilities: state.rolesAndResponsibilities,
+      additionalGoalsAndPlans: state.additionalGoalsAndPlans,
+      facultySignatureDate: state.facultySignatureDate,
+      supervisorName: state.supervisorName,
+      supervisorDesignation: state.supervisorDesignation,
+      principalName: state.principalName,
+      lastSavedTimestamps: state.lastSavedTimestamps,
+    });
+  };
+
+  // Save specific section draft directly to Supabase.
+  const handleSaveSectionDraft = async (sectionKey: string, sectionTitle: string) => {
     const timestamp = getNowFormatted();
     const updatedState: KraKpiFormState = {
       ...formData,
@@ -309,24 +345,23 @@ export const KraKpiFormScreen: React.FC<KraKpiFormScreenProps> = ({
       },
     };
 
-    setFormData(updatedState);
-    setSavedSectionsInSession((prev) => new Set(prev).add(sectionKey));
-    setDirtySections((prev) => {
-      const next = new Set(prev);
-      next.delete(sectionKey);
-      return next;
-    });
     try {
-      localStorage.setItem(storageKey, JSON.stringify(updatedState));
-      onShowToast(`Draft saved successfully: ${sectionTitle}`);
-    } catch (err) {
-      console.error('Failed to save draft to localStorage', err);
-      onShowToast(`Section draft updated in session.`);
+      await persistKraKpiState(updatedState);
+      setFormData(updatedState);
+      setSavedSectionsInSession((prev) => new Set(prev).add(sectionKey));
+      setDirtySections((prev) => {
+        const next = new Set(prev);
+        next.delete(sectionKey);
+        return next;
+      });
+      onShowToast('Draft saved to the database: ' + sectionTitle);
+    } catch (error) {
+      onShowToast(error instanceof Error ? error.message : 'Unable to save the KRA/KPI draft.');
     }
   };
 
-  // Save all sections as draft
-  const handleSaveAllDraft = () => {
+  // Save all sections as draft.
+  const handleSaveAllDraft = async () => {
     const timestamp = getNowFormatted();
     const allTimestamps: Record<string, string> = {
       ...formData.lastSavedTimestamps,
@@ -347,15 +382,14 @@ export const KraKpiFormScreen: React.FC<KraKpiFormScreenProps> = ({
       lastSavedTimestamps: allTimestamps,
     };
 
-    setFormData(updatedState);
-    setSavedSectionsInSession(new Set(ALL_SECTION_IDS));
-    setDirtySections(new Set());
     try {
-      localStorage.setItem(storageKey, JSON.stringify(updatedState));
-      onShowToast('Complete KRA & KPI Form saved as draft successfully!');
-    } catch (err) {
-      console.error(err);
-      onShowToast('Form state updated.');
+      await persistKraKpiState(updatedState);
+      setFormData(updatedState);
+      setSavedSectionsInSession(new Set(ALL_SECTION_IDS));
+      setDirtySections(new Set());
+      onShowToast('Complete KRA & KPI Faculty plan saved to the database.');
+    } catch (error) {
+      onShowToast(error instanceof Error ? error.message : 'Unable to save the KRA/KPI plan.');
     }
   };
 
@@ -365,12 +399,10 @@ export const KraKpiFormScreen: React.FC<KraKpiFormScreenProps> = ({
   };
 
   // Perform clearing when confirmed in modal
-  const handleConfirmClearAll = () => {
-    const clearedRows = formData.rows.map((r) => ({
-      ...r,
+  const handleConfirmClearAll = async () => {
+    const clearedRows = formData.rows.map((row) => ({
+      ...row,
       kpiSemester1: '',
-      reviewSupervisorSem1: '',
-      reviewSupervisorSem2: '',
     }));
 
     const clearedState: KraKpiFormState = {
@@ -379,20 +411,20 @@ export const KraKpiFormScreen: React.FC<KraKpiFormScreenProps> = ({
       rolesAndResponsibilities: '',
       additionalGoalsAndPlans: '',
       lastSavedTimestamps: {
-        lastOverall: `Cleared on ${getNowFormatted()}`,
+        lastOverall: 'Cleared on ' + getNowFormatted(),
       },
     };
 
-    setFormData(clearedState);
-    setSavedSectionsInSession(new Set());
-    setDirtySections(new Set());
     try {
-      localStorage.setItem(storageKey, JSON.stringify(clearedState));
-    } catch (e) {
-      console.error('Failed to clear localStorage', e);
+      await persistKraKpiState(clearedState);
+      setFormData(clearedState);
+      setSavedSectionsInSession(new Set());
+      setDirtySections(new Set());
+      setShowClearConfirmModal(false);
+      onShowToast('Draft KRA/KPI plan cleared in the database.');
+    } catch (error) {
+      onShowToast(error instanceof Error ? error.message : 'Unable to clear the KRA/KPI draft.');
     }
-    setShowClearConfirmModal(false);
-    onShowToast('All sections cleared successfully.');
   };
 
   // Modal actions for unsaved alert
