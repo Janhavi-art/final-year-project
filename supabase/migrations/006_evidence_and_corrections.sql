@@ -35,7 +35,7 @@ create table public.evidence_links (
  section_data_id uuid references public.appraisal_section_data(id) on delete cascade,
  linked_by uuid not null references public.profiles(id),
  linked_at timestamptz not null default now(),
- check((kra_kpi_item_id is not null)::integer + (activity_entry_id is not null)::integer + (section_data_id is not null)::integer = 1)
+ check(num_nonnulls(kra_kpi_item_id, activity_entry_id, section_data_id) = 1)
 );
 create table public.evidence_verifications (
  id uuid primary key default gen_random_uuid(),
