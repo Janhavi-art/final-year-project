@@ -1,0 +1,5 @@
+project_id = "faculty-appraisal-v1"
+
+[db.seed]
+enabled = true
+sql_paths = ["./seeds/development_ai_ds_seed.sql"]
