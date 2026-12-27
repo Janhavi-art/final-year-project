@@ -224,12 +224,12 @@ export async function addKraKpiSignoff(
 
   const { data, error } = await getSupabaseClient()
     .from('kra_kpi_signoffs')
-    .insert({
+    .upsert({
       form_id: formId,
       signoff_role: signoffRole,
       signer_user_id: authData.user.id,
-      declaration_text: declarationText ?? null,
-    })
+.      declaration_text: declarationText ?? null,
+    }, { onConflict: 'form_id,signoff_role' })
     .select('*')
     .single();
 
