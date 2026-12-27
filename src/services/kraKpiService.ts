@@ -222,14 +222,24 @@ export async function addKraKpiSignoff(
   if (authError) throw authError;
   if (!authData.user) throw new Error('Sign in to record a KRA/KPI sign-off.');
 
-  const { data, error } = await getSupabaseClient()
+  const supabase = getSupabaseClient();
+  const { data: existing, error: existingError } = await supabase
     .from('kra_kpi_signoffs')
-    .upsert({
+    .select('*')
+    .eq('form_id', formId)
+    .eq('signoff_role', signoffRole)
+    .maybeSingle();
+  if (existingError) throw existingError;
+  if (existing) return existing;
+
+  const { data, error } = await supabase
+    .from('kra_kpi_signoffs')
+    .insert({
       form_id: formId,
       signoff_role: signoffRole,
       signer_user_id: authData.user.id,
       declaration_text: declarationText ?? null,
-    }, { onConflict: 'form_id,signoff_role' })
+    })
     .select('*')
     .single();
 
