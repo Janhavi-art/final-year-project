@@ -56,9 +56,21 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       }
 
       const profile = result.profile;
-      const roleKey =
-        profile.user_role_assignments?.find((assignment) => assignment.roles)?.roles
-          ?.key ?? 'faculty';
+      const roleKeys = Array.from(
+        new Set(
+          (profile.user_role_assignments ?? [])
+            .map((assignment) => assignment.roles?.key)
+            .filter((key): key is string => Boolean(key))
+        )
+      );
+      if (roleKeys.length !== 1) {
+        throw new Error(
+          roleKeys.length === 0
+            ? 'This account has no assigned system role. Contact the Admin.'
+            : 'This account has multiple assigned roles. The institution must confirm the role-selection rule before this account can enter the system.'
+        );
+      }
+      const roleKey = roleKeys[0];
       const roleMap: Record<string, UserRole> = {
         faculty: 'Faculty',
         reporting_officer: 'Reporting Officer',
