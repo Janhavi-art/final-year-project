@@ -132,19 +132,6 @@ export async function assignUserRole(
   if (authError) throw authError;
   if (!authData.user) throw new Error('Admin authentication is required.');
 
-  if (roleKey !== 'faculty') {
-    const { error: removeFacultyError } = await supabase
-      .from('user_role_assignments')
-      .delete()
-      .eq('user_id', userId)
-      .eq(
-        'role_id',
-        (
-          await supabase.from('roles').select('id').eq('key', 'faculty').single()
-        ).data?.id ?? ''
-      );
-    if (removeFacultyError) throw removeFacultyError;
-  }
 
   const { error } = await supabase.from('user_role_assignments').upsert(
     {
