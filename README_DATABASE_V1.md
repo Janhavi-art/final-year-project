@@ -99,7 +99,9 @@ The existing KRA/KPI item definitions are retained in the UI code. Persist each 
 
 ## Current integration boundary
 
-The Supabase client and typed domain contracts plus authentication, profile, KRA/KPI, appraisal, evidence and dashboard services are present. The current screens still contain legacy demo state and have **not yet been switched wholesale to these services**. Do not treat demo users, localStorage form drafts, mock dashboards or hard-coded marks as production records. The full Phase 7 screen-by-screen migration requires a connected Supabase project for end-to-end validation.
+The Supabase client, typed database contracts, migrations, and domain service modules are present. Supabase Auth is connected to the Login and Registration screens, including the pending-approval gate. The existing Faculty KRA/KPI screen is connected to cycle/template loading, draft persistence, Faculty submission, and HoD review/sign-off.
+
+The Faculty appraisal Sections I–VI screen, Evidence screen, Profile screen, and Department dashboard screen have **not yet been fully migrated from their existing mock/local UI handlers to the new services**. The service modules cover their intended database operations, but their UI flows still require integration and validation. Do not treat hard-coded legacy profile particulars, mock appraisal marks, sample evidence, or dashboard values as production records. The app is not ready for production use until those screens are migrated, the official appraisal rubric is confirmed, migrations are applied to the target Supabase project, and the RLS tests are run against that project.
 
 ## Explicitly deferred
 
