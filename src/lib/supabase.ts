@@ -1,25 +1,25 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
+// Keep the environment variable names already used by the backend branch.
+// The legacy ANON_KEY alias remains supported for existing local setups.
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+const supabasePublishableKey =
+  import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+  import.meta.env.VITE_SUPABASE_ANON_KEY;
+
 let client: SupabaseClient | null = null;
 
-/**
- * Lazily creates one browser Supabase client.
- * Only the project URL and publishable/anon key belong in browser configuration.
- * Never place the service-role key in VITE_* variables.
- */
+/** Lazily creates a single browser Supabase client for V1 service modules. */
 export function getSupabaseClient(): SupabaseClient {
   if (client) return client;
 
-  const url = import.meta.env.VITE_SUPABASE_URL?.trim();
-  const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY?.trim();
-
-  if (!url || !anonKey) {
+  if (!supabaseUrl || !supabasePublishableKey) {
     throw new Error(
-      'Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in .env.local.'
+      'Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in your local environment.'
     );
   }
 
-  client = createClient(url, anonKey, {
+  client = createClient(supabaseUrl, supabasePublishableKey, {
     auth: {
       persistSession: true,
       autoRefreshToken: true,
@@ -31,8 +31,8 @@ export function getSupabaseClient(): SupabaseClient {
 }
 
 export function isSupabaseConfigured(): boolean {
-  return Boolean(
-    import.meta.env.VITE_SUPABASE_URL?.trim() &&
-      import.meta.env.VITE_SUPABASE_ANON_KEY?.trim()
-  );
+  return Boolean(supabaseUrl?.trim() && supabasePublishableKey?.trim());
 }
+
+// Preserve the supabase export used by the pre-existing backend code.
+export const supabase = getSupabaseClient();
