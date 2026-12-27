@@ -35,6 +35,17 @@ import { ClearAllConfirmModal } from '../Modals/ClearAllConfirmModal';
 import { KpiFormPreviewModal } from '../Modals/KpiFormPreviewModal';
 import { printHtmlContent } from '../../utils/printHelper';
 import { downloadElementAsPdf, downloadHtmlAsPdf } from '../../utils/pdfDownloadHelper';
+import { getMyProfile, getProfileById } from '../../services/profileService';
+import {
+  getActiveAppraisalCycle,
+  getFacultyTemplate,
+  getOrCreateFacultyKraKpiForm,
+  getFacultyKraKpiFormForFaculty,
+  listKraKpiItems,
+  listKraKpiReviews,
+  saveKraKpiItems,
+  saveKraKpiFormMetadata,
+} from '../../services/kraKpiService';
 
 interface KraKpiFormScreenProps {
   currentFaculty: UserProfile;
@@ -66,13 +77,15 @@ const ALL_SECTION_IDS = SECTION_OPTIONS.map((s) => s.id);
 
 export const KraKpiFormScreen: React.FC<KraKpiFormScreenProps> = ({
   currentFaculty,
-  currentUserRole: _currentUserRole,
+  currentUserRole,
   currentUser: _currentUser,
   onShowToast,
 }) => {
-  const storageKey = `kra_kpi_form_draft_${currentFaculty.id}`;
+  const [backendFormId, setBackendFormId] = useState<string | null>(null);
+  const [backendLoading, setBackendLoading] = useState(true);
+  const [backendError, setBackendError] = useState<string | null>(null);
+  const [backendStatus, setBackendStatus] = useState<'draft' | 'submitted' | null>(null);
 
-  // Guidelines as the first page shown by default
   const [activeSection, setActiveSection] = useState<string>('sec-guidelines');
   const [dirtySections, setDirtySections] = useState<Set<string>>(new Set());
   const [savedSectionsInSession, setSavedSectionsInSession] = useState<Set<string>>(new Set());
@@ -82,75 +95,151 @@ export const KraKpiFormScreen: React.FC<KraKpiFormScreenProps> = ({
   const [isPreviewOpen, setIsPreviewOpen] = useState<boolean>(false);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState<boolean>(false);
 
-  // Initialize state from localStorage or default blank template (No sample data pre-filled)
-  const [formData, setFormData] = useState<KraKpiFormState>(() => {
-    try {
-      const saved = localStorage.getItem(storageKey);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        // If old sample data was cached, purge so user gets clean blank fields
-        if (parsed.rows?.[0]?.kpiSemester1?.includes('Machine Learning (TE AI&DS')) {
-          localStorage.removeItem(storageKey);
-        } else {
-          return parsed;
-        }
-      }
-    } catch (e) {
-      console.error('Failed to load draft from localStorage', e);
-    }
+  const [formData, setFormData] = useState<KraKpiFormState>(() => ({
+    instituteName: '',
+    department: currentFaculty.department || '',
+    acadYearSemester: '',
+    facultyName: currentFaculty.name || '',
+    designation: currentFaculty.title || '',
+    appointmentType: '',
+    dateOfJoining: currentFaculty.doj || '',
+    rows: INITIAL_KRA_KPI_ROWS.map((row) => ({ ...row })),
+    rolesAndResponsibilities: '',
+    additionalGoalsAndPlans: '',
+    facultySignatureDate: '',
+    supervisorName: '',
+    supervisorDesignation: '',
+    principalName: '',
+    lastSavedTimestamps: {},
+  }));
 
-    return {
-      instituteName: 'D. Y. Patil College of Engineering Akurdi Pune',
-      department: currentFaculty.department || 'Artificial Intelligence & Data Science',
-      acadYearSemester: '2026 - 2027 / Sem 1 & 2',
-      facultyName: currentFaculty.name || 'Dr. Manasi Karajgar',
-      designation: currentFaculty.title || 'Assistant Professor',
-      appointmentType: 'Approved / Permanent',
-      dateOfJoining: currentFaculty.doj || '14/07/2017',
-      rows: INITIAL_KRA_KPI_ROWS,
-      rolesAndResponsibilities: DEFAULT_ROLES_RESPONSIBILITIES,
-      additionalGoalsAndPlans: DEFAULT_ADDITIONAL_GOALS_PLANS,
-      facultySignatureDate: new Date().toLocaleDateString('en-GB', {
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric',
-      }),
-      supervisorName: 'Dr. Vinayak Kottawar',
-      supervisorDesignation: 'Head of Department (AI&DS)',
-      principalName: 'Dr. Mrs. P. Malathi',
-      lastSavedTimestamps: {},
-    };
-  });
-
-  // Sync state if active faculty changes
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(storageKey);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed.rows?.[0]?.kpiSemester1?.includes('Machine Learning (TE AI&DS')) {
-          localStorage.removeItem(storageKey);
-        } else {
-          setFormData(parsed);
-          setDirtySections(new Set());
-          return;
+    let active = true;
+
+    const loadPlan = async () => {
+      setBackendLoading(true);
+      setBackendError(null);
+      setBackendFormId(null);
+      setBackendStatus(null);
+
+      try {
+        const signedInProfile = await getMyProfile();
+        if (!signedInProfile.institution_id) {
+          throw new Error('Your account is not assigned to an institution. Contact the Admin.');
         }
+
+        const cycle = await getActiveAppraisalCycle(signedInProfile.institution_id);
+        if (!cycle) {
+          throw new Error('There is no active appraisal cycle configured by the Admin.');
+        }
+
+        const facultyProfile =
+          currentUserRole === 'Faculty'
+            ? signedInProfile
+            : await getProfileById(currentFaculty.id);
+
+        let form;
+        if (currentUserRole === 'Faculty') {
+          if (!facultyProfile.department_id) {
+            throw new Error('Your account is not assigned to a department. Contact the Admin.');
+          }
+          const template = await getFacultyTemplate(cycle.id);
+          if (!template) {
+            throw new Error('The Admin has not published a Faculty KRA/KPI template for this cycle.');
+          }
+          form = await getOrCreateFacultyKraKpiForm(
+            cycle.id,
+            template.id,
+            facultyProfile.department_id
+          );
+        } else {
+          form = await getFacultyKraKpiFormForFaculty(currentFaculty.id, cycle.id);
+          if (!form) {
+            throw new Error('No Faculty KRA/KPI plan exists for this person in the active cycle.');
+          }
+        }
+
+        const items = await listKraKpiItems(form.id);
+        const itemIds = items.map((item) => item.id).filter((id): id is string => Boolean(id));
+        const reviews = await listKraKpiReviews(itemIds);
+        const itemsByKey = new Map(items.map((item) => [item.item_key, item]));
+        const reviewsByItem = new Map<string, typeof reviews>();
+        reviews.forEach((review) => {
+          const current = reviewsByItem.get(review.item_id) ?? [];
+          current.push(review);
+          reviewsByItem.set(review.item_id, current);
+        });
+
+        const metadata = form.form_metadata ?? {};
+        const joinedDate = facultyProfile.joining_date
+          ? new Date(facultyProfile.joining_date + 'T00:00:00').toLocaleDateString('en-GB')
+          : '';
+
+        if (!active) return;
+
+        setBackendFormId(form.id);
+        setBackendStatus(form.status);
+        setFormData((previous) => ({
+          ...previous,
+          instituteName: facultyProfile.institutions?.name ?? '',
+          department: facultyProfile.departments?.name ?? currentFaculty.department,
+          acadYearSemester: cycle.academic_year,
+          facultyName: facultyProfile.full_name,
+          designation: facultyProfile.designation ?? '',
+          appointmentType: typeof metadata.appointmentType === 'string' ? metadata.appointmentType : '',
+          dateOfJoining: joinedDate,
+          rows: previous.rows.map((row) => {
+            const record = itemsByKey.get(row.id);
+            const itemReviews = record?.id ? reviewsByItem.get(record.id) ?? [] : [];
+            return {
+              ...row,
+              kpiSemester1: record?.planned_semester_1 ?? '',
+              reviewSupervisorSem1:
+                itemReviews.find((review) => review.review_period === 'semester_1')?.review_value ?? '',
+              reviewSupervisorSem2:
+                itemReviews.find((review) => review.review_period === 'semester_2')?.review_value ?? '',
+            };
+          }),
+          rolesAndResponsibilities:
+            typeof metadata.rolesAndResponsibilities === 'string' ? metadata.rolesAndResponsibilities : '',
+          additionalGoalsAndPlans:
+            typeof metadata.additionalGoalsAndPlans === 'string' ? metadata.additionalGoalsAndPlans : '',
+          facultySignatureDate:
+            typeof metadata.facultySignatureDate === 'string' ? metadata.facultySignatureDate : '',
+          supervisorName: typeof metadata.supervisorName === 'string' ? metadata.supervisorName : '',
+          supervisorDesignation:
+            typeof metadata.supervisorDesignation === 'string' ? metadata.supervisorDesignation : '',
+          principalName: typeof metadata.principalName === 'string' ? metadata.principalName : '',
+          lastSavedTimestamps:
+            metadata.lastSavedTimestamps && typeof metadata.lastSavedTimestamps === 'object'
+              ? (metadata.lastSavedTimestamps as Record<string, string>)
+              : {},
+        }));
+        setDirtySections(new Set());
+        setSavedSectionsInSession(new Set());
+      } catch (error) {
+        if (!active) return;
+        const message =
+          error instanceof Error ? error.message : 'Unable to load the Faculty KRA/KPI plan.';
+        setBackendError(message);
+      } finally {
+        if (active) setBackendLoading(false);
       }
-      setFormData((prev) => ({
-        ...prev,
-        facultyName: currentFaculty.name,
-        department: currentFaculty.department,
-        designation: currentFaculty.title,
-        dateOfJoining: currentFaculty.doj || '14/07/2017',
-        rows: INITIAL_KRA_KPI_ROWS,
-        rolesAndResponsibilities: '',
-        additionalGoalsAndPlans: '',
-      }));
-      setDirtySections(new Set());
-    } catch (e) {
-      console.error('Error switching faculty draft', e);
-    }
-  }, [currentFaculty.id, currentFaculty.name, currentFaculty.department, currentFaculty.title, currentFaculty.doj, storageKey]);
+    };
+
+    void loadPlan();
+    return () => {
+      active = false;
+    };
+  }, [
+    currentFaculty.id,
+    currentFaculty.name,
+    currentFaculty.department,
+    currentFaculty.title,
+    currentFaculty.doj,
+    currentUserRole,
+    onShowToast,
+  ]);
 
   // Formatted timestamp helper
   const getNowFormatted = () => {
