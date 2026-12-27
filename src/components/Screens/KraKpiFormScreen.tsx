@@ -45,6 +45,7 @@ import {
   listKraKpiReviews,
   saveKraKpiItems,
   saveKraKpiFormMetadata,
+  saveKraKpiReview,
 } from '../../services/kraKpiService';
 
 interface KraKpiFormScreenProps {
@@ -238,7 +239,6 @@ export const KraKpiFormScreen: React.FC<KraKpiFormScreenProps> = ({
     currentFaculty.title,
     currentFaculty.doj,
     currentUserRole,
-    onShowToast,
   ]);
 
   // Formatted timestamp helper
@@ -301,8 +301,38 @@ export const KraKpiFormScreen: React.FC<KraKpiFormScreenProps> = ({
     if (!backendFormId) {
       throw new Error('The Faculty KRA/KPI form is not ready for database saving.');
     }
+    if (currentUserRole === 'Reporting Officer') {
+      const reviewer = await getMyProfile();
+      const items = await listKraKpiItems(backendFormId);
+      const itemsByKey = new Map(items.map((item) => [item.item_key, item]));
+      const reviewsToSave = state.rows.flatMap((row) => {
+        const item = itemsByKey.get(row.id);
+        if (!item?.id) return [];
+        return [
+          {
+            item_id: item.id,
+            reviewer_user_id: reviewer.id,
+            review_period: 'semester_1' as const,
+            review_value: row.reviewSupervisorSem1 || null,
+            comments: null,
+          },
+          {
+            item_id: item.id,
+            reviewer_user_id: reviewer.id,
+            review_period: 'semester_2' as const,
+            review_value: row.reviewSupervisorSem2 || null,
+            comments: null,
+          },
+        ];
+      });
+      for (const review of reviewsToSave) {
+        await saveKraKpiReview(review);
+      }
+      return;
+    }
+
     if (currentUserRole !== 'Faculty' || backendStatus !== 'draft') {
-      throw new Error('Only the Faculty owner can edit a Draft KRA/KPI form.');
+      throw new Error('Only the Faculty owner can edit a Draft KRA/KPI plan.');
     }
 
     await saveKraKpiItems(
@@ -592,6 +622,7 @@ export const KraKpiFormScreen: React.FC<KraKpiFormScreenProps> = ({
               <td className="p-2 border-r border-slate-200 align-top">
                 <textarea
                   rows={2}
+                  readOnly={currentUserRole !== 'Faculty' || backendStatus !== 'draft'}
                   value={row.kpiSemester1}
                   onChange={(e) => handleUpdateRow(row.id, 'kpiSemester1', e.target.value)}
                   placeholder="Enter planned KPI target for Sem 1..."
@@ -601,6 +632,7 @@ export const KraKpiFormScreen: React.FC<KraKpiFormScreenProps> = ({
               <td className="p-2 border-r border-slate-200 align-top">
                 <textarea
                   rows={2}
+                  readOnly={currentUserRole !== 'Reporting Officer'}
                   value={row.reviewSupervisorSem1}
                   onChange={(e) =>
                     handleUpdateRow(row.id, 'reviewSupervisorSem1', e.target.value)
@@ -612,6 +644,7 @@ export const KraKpiFormScreen: React.FC<KraKpiFormScreenProps> = ({
               <td className="p-2 align-top">
                 <textarea
                   rows={2}
+                  readOnly={currentUserRole !== 'Reporting Officer'}
                   value={row.reviewSupervisorSem2}
                   onChange={(e) =>
                     handleUpdateRow(row.id, 'reviewSupervisorSem2', e.target.value)
@@ -626,6 +659,57 @@ export const KraKpiFormScreen: React.FC<KraKpiFormScreenProps> = ({
       </table>
     </div>
   );
+
+  if (
+    backendLoading ||
+    backendError ||
+    currentUserRole === 'Reviewing Officer' ||
+    currentUserRole === 'Admin' ||
+    (currentUserRole === 'Faculty' && backendStatus === 'submitted')
+  ) {
+    return (
+      <div className="w-full space-y-4">
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <h2 className="text-base font-bold text-slate-900">Faculty KRA/KPI plan</h2>
+          {backendLoading && <p className="mt-2 text-sm text-slate-600">Loading the database record…</p>}
+          {backendError && <p className="mt-2 text-sm text-rose-700">{backendError}</p>}
+          {!backendLoading && !backendError && (
+            <p className="mt-2 text-sm text-slate-600">
+              {currentUserRole === 'Faculty'
+                ? 'This submitted Faculty plan is locked for editing.'
+                : 'Read-only department access. Faculty planned values are not editable here.'}
+            </p>
+          )}
+        </div>
+        {backendFormId && !backendLoading && !backendError && (
+          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+            <table className="min-w-full text-xs">
+              <thead className="bg-slate-50 text-slate-700">
+                <tr>
+                  <th className="p-3 text-left">Item</th>
+                  <th className="p-3 text-left">KRA</th>
+                  <th className="p-3 text-left">Faculty planned KPI</th>
+                  <th className="p-3 text-left">HoD review Sem 1</th>
+                  <th className="p-3 text-left">HoD review Sem 2</th>
+                </tr>
+              </thead>
+              <tbody>
+                {formData.rows.map((row) => (
+                  <tr key={row.id} className="border-t border-slate-100 align-top">
+                    <td className="p-3 font-semibold">{row.sNo}</td>
+                    <td className="p-3 min-w-[260px]">{row.kra}</td>
+                    <td className="p-3 min-w-[220px] whitespace-pre-wrap">{row.kpiSemester1}</td>
+                    <td className="p-3 min-w-[180px] whitespace-pre-wrap">{row.reviewSupervisorSem1}</td>
+                    <td className="p-3 min-w-[180px] whitespace-pre-wrap">{row.reviewSupervisorSem2}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="w-full space-y-5">
