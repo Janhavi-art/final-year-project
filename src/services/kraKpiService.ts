@@ -211,3 +211,28 @@ export async function saveKraKpiFormMetadata(
   if (error) throw error;
   return data as KraKpiFormRecord;
 }
+
+export async function addKraKpiSignoff(
+  formId: string,
+  signoffRole: 'faculty' | 'reporting_officer',
+  declarationText?: string | null
+) {
+  const { data: authData, error: authError } =
+    await getSupabaseClient().auth.getUser();
+  if (authError) throw authError;
+  if (!authData.user) throw new Error('Sign in to record a KRA/KPI sign-off.');
+
+  const { data, error } = await getSupabaseClient()
+    .from('kra_kpi_signoffs')
+    .insert({
+      form_id: formId,
+      signoff_role: signoffRole,
+      signer_user_id: authData.user.id,
+      declaration_text: declarationText ?? null,
+    })
+    .select('*')
+    .single();
+
+  if (error) throw error;
+  return data;
+}
