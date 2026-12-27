@@ -36,10 +36,10 @@ Create a local `.env.local` from `.env.example` and fill in:
 
 ```env
 VITE_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
-VITE_SUPABASE_ANON_KEY=YOUR_SUPABASE_PUBLISHABLE_OR_ANON_KEY
+VITE_SUPABASE_PUBLISHABLE_KEY=YOUR_SUPABASE_PUBLISHABLE_KEY
 ```
 
-Only the publishable/anon key belongs in the browser. **Never place the service-role key in `VITE_*` variables or commit it.**
+Only the publishable/anon key belongs in the browser. The backend's existing VITE_SUPABASE_PUBLISHABLE_KEY name is retained. **Never place the service-role key in `VITE_*` variables or commit it.**
 
 ## 2. Apply schema and seed
 
