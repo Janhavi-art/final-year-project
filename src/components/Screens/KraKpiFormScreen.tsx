@@ -46,6 +46,8 @@ import {
   saveKraKpiItems,
   saveKraKpiFormMetadata,
   saveKraKpiReview,
+  addKraKpiSignoff,
+  submitKraKpiForm,
 } from '../../services/kraKpiService';
 
 interface KraKpiFormScreenProps {
@@ -561,6 +563,33 @@ export const KraKpiFormScreen: React.FC<KraKpiFormScreenProps> = ({
     }));
   };
 
+  const handleSubmitFacultyPlan = async () => {
+    if (!backendFormId) {
+      onShowToast('The KRA/KPI form is not ready for submission.');
+      return;
+    }
+    try {
+      await persistKraKpiState(formData);
+      await addKraKpiSignoff(backendFormId, 'faculty');
+      await submitKraKpiForm(backendFormId);
+      setBackendStatus('submitted');
+      onShowToast('Faculty KRA/KPI plan submitted and locked for Faculty editing.');
+    } catch (error) {
+      onShowToast(error instanceof Error ? error.message : 'Unable to submit the KRA/KPI plan.');
+    }
+  };
+
+  const handleRecordHodSignoff = async () => {
+    if (!backendFormId) return;
+    try {
+      await persistKraKpiState(formData);
+      await addKraKpiSignoff(backendFormId, 'reporting_officer');
+      onShowToast('HoD KRA/KPI review sign-off recorded.');
+    } catch (error) {
+      onShowToast(error instanceof Error ? error.message : 'Unable to record HoD sign-off.');
+    }
+  };
+
   // Group rows by criteria
   const criteria1Rows = formData.rows.filter((r) => r.categoryNumber === 1);
   const criteria2Rows = formData.rows.filter((r) => r.categoryNumber === 2);
@@ -659,6 +688,81 @@ export const KraKpiFormScreen: React.FC<KraKpiFormScreenProps> = ({
       </table>
     </div>
   );
+
+  if (currentUserRole === 'Reporting Officer') {
+    return (
+      <div className="w-full space-y-4">
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <h2 className="text-base font-bold text-slate-900">HoD KRA/KPI review</h2>
+          <p className="mt-1 text-sm text-slate-600">
+            Faculty planned KPI values are read-only. Enter supervisor review values for each semester.
+          </p>
+          {backendLoading && <p className="mt-2 text-sm text-slate-600">Loading Faculty plan…</p>}
+          {backendError && <p className="mt-2 text-sm text-rose-700">{backendError}</p>}
+        </div>
+        {backendFormId && !backendLoading && !backendError && (
+          <>
+            <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+              <table className="min-w-full text-xs">
+                <thead className="bg-slate-50 text-slate-700">
+                  <tr>
+                    <th className="p-3 text-left">Item</th>
+                    <th className="p-3 text-left">KRA</th>
+                    <th className="p-3 text-left">Faculty planned KPI</th>
+                    <th className="p-3 text-left">HoD review Sem 1</th>
+                    <th className="p-3 text-left">HoD review Sem 2</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {formData.rows.map((row) => (
+                    <tr key={row.id} className="border-t border-slate-100 align-top">
+                      <td className="p-3 font-semibold">{row.sNo}</td>
+                      <td className="p-3 min-w-[260px]">{row.kra}</td>
+                      <td className="p-3 min-w-[220px] whitespace-pre-wrap">{row.kpiSemester1}</td>
+                      <td className="p-2 min-w-[220px]">
+                        <textarea
+                          rows={2}
+                          value={row.reviewSupervisorSem1}
+                          onChange={(event) => handleUpdateRow(row.id, 'reviewSupervisorSem1', event.target.value)}
+                          className="w-full rounded-lg border border-slate-200 p-2 text-xs"
+                          placeholder="HoD review for Semester 1"
+                        />
+                      </td>
+                      <td className="p-2 min-w-[220px]">
+                        <textarea
+                          rows={2}
+                          value={row.reviewSupervisorSem2}
+                          onChange={(event) => handleUpdateRow(row.id, 'reviewSupervisorSem2', event.target.value)}
+                          className="w-full rounded-lg border border-slate-200 p-2 text-xs"
+                          placeholder="HoD review for Semester 2"
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={handleSaveAllDraft}
+                className="rounded-lg bg-blue-700 px-4 py-2 text-xs font-bold text-white"
+              >
+                Save HoD reviews
+              </button>
+              <button
+                type="button"
+                onClick={handleRecordHodSignoff}
+                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700"
+              >
+                Record HoD sign-off
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    );
+  }
 
   if (
     backendLoading ||
@@ -1738,6 +1842,14 @@ export const KraKpiFormScreen: React.FC<KraKpiFormScreenProps> = ({
                 >
                   <Save className="w-3.5 h-3.5 text-blue-700" />
                   <span>Save All Drafts</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSubmitFacultyPlan}
+                  className="px-3.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>Submit Faculty Plan</span>
                 </button>
               </div>
 
