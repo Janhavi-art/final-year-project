@@ -104,6 +104,7 @@ export interface KraKpiFormRecord {
   department_id: string;
   cycle_id: string;
   template_id: string;
+  form_metadata?: Record<string, unknown>;
   status: 'draft' | 'submitted';
   submitted_at: string | null;
   created_at: string;
