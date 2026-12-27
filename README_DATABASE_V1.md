@@ -17,7 +17,13 @@ This branch adds the Supabase database foundation for the **Faculty-side Version
 - Derived department dashboard views; no duplicated dashboard values are stored.
 - RLS policies and SQL tests for Faculty, HoD, Reviewing Officer and Admin access.
 
-## 1. Connect the Supabase project
+## 1. Install dependencies and connect Supabase
+
+From the repository root, install the new Supabase client dependency and refresh the Bun lockfile:
+
+\`\`\`bash
+bun install
+\`\`\`
 
 Install the Supabase CLI, then from the repository root:
 
