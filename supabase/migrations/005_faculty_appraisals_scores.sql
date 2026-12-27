@@ -66,7 +66,7 @@ create table public.appraisal_assessments (
  comments text,
  assessed_by uuid not null references public.profiles(id),
  created_at timestamptz not null default now(),
- check((activity_entry_id is not null)::integer + (score_item_id is not null)::integer = 1)
+ check(num_nonnulls(activity_entry_id, score_item_id) = 1)
 );
 create index appraisal_assessments_appraisal_idx on public.appraisal_assessments(appraisal_id,assessment_type);
 create table public.appraisal_signoffs (
