@@ -668,7 +668,8 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
 
             <button
               type="submit"
-              disabled={isSubmitting}\n              className="w-full sm:w-auto px-6 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-bold shadow-md hover:shadow-lg transition flex items-center justify-center gap-2 cursor-pointer"
+              disabled={isSubmitting}
+              className="w-full sm:w-auto px-6 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-bold shadow-md hover:shadow-lg transition flex items-center justify-center gap-2 cursor-pointer"
             >
               <UserPlus className="w-4 h-4" />
               <span>{isSubmitting ? 'Submitting…' : 'Submit Faculty Registration'}</span>
