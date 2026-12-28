@@ -9,6 +9,7 @@ import {
   EyeOff,
 } from 'lucide-react';
 import { UserRole, UserProfile } from '../../types';
+import { signInWithPassword, signOut } from '../../services/authService';
 import { DypatilLogo } from '../Common/DypatilLogo';
 
 interface LoginScreenProps {
@@ -26,35 +27,121 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   onShowToast,
   onNavigateToRegister,
 }) => {
-  // Default to Dr. Manasi Karajgar (Assistant Professor - AP)
-  const [email, setEmail] = useState('m.karajgar@dypatil.edu');
-  const [password, setPassword] = useState('dypatil@123');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [selectedRole, setSelectedRole] = useState<UserRole>(currentUserRole);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [accountStatus, setAccountStatus] = useState<
+    'pending_admin_approval' | 'rejected' | null
+  >(null);
+  const [reviewerNote, setReviewerNote] = useState<string | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setIsSubmitting(true);
+    setAccountStatus(null);
+    setReviewerNote(null);
 
-    // Check if email matches a system user
-    const matchedUser = systemUsers.find(
-      (u) =>
-        u.email.toLowerCase() === email.trim().toLowerCase() ||
-        u.officialEmail?.toLowerCase() === email.trim().toLowerCase()
-    );
-
-    if (matchedUser) {
-      if (
-        matchedUser.password &&
-        password !== matchedUser.password
-      ) {
-        onShowToast('Invalid password. Please enter the correct password.');
+    try {
+      const result = await signInWithPassword(email, password);
+      if (result.status !== 'approved') {
+        setAccountStatus(result.status);
+        setReviewerNote(result.registrationRequest?.reviewer_note ?? null);
+        onShowToast(
+          result.status === 'pending_admin_approval'
+            ? 'Your registration is awaiting Admin approval.'
+            : 'Your registration was not approved. Contact the system Admin.'
+        );
         return;
       }
-      onLoginSuccess(matchedUser.role, matchedUser);
-      onShowToast(`Welcome back, ${matchedUser.name}!`);
-    } else {
-      onShowToast('Invalid email address. Account not found.');
-      return;
+
+      const profile = result.profile;
+      const roleKeys = Array.from(
+        new Set(
+          (profile.user_role_assignments ?? [])
+            .map((assignment) => assignment.roles?.key)
+            .filter((key): key is string => Boolean(key))
+        )
+      );
+      if (roleKeys.length !== 1) {
+        throw new Error(
+          roleKeys.length === 0
+            ? 'This account has no assigned system role. Contact the Admin.'
+            : 'This account has multiple assigned roles. The institution must confirm the role-selection rule before this account can enter the system.'
+        );
+      }
+      const roleKey = roleKeys[0];
+      const roleMap: Record<string, UserRole> = {
+        faculty: 'Faculty',
+        reporting_officer: 'Reporting Officer',
+        reviewing_officer: 'Reviewing Officer',
+        admin: 'Admin',
+      };
+      const role = roleMap[roleKey];
+      if (!role) throw new Error('This account has no supported system role.');
+
+      const initials = profile.full_name
+        .trim()
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((part) => part[0] ?? '')
+        .join('')
+        .toUpperCase();
+
+      const user: UserProfile = {
+        id: profile.id,
+        name: profile.full_name,
+        email: profile.official_email,
+        officialEmail: profile.official_email,
+        personalEmail: profile.personal_email ?? undefined,
+        role,
+        title: profile.designation ?? '',
+        cadre: profile.cadre ?? undefined,
+        gender:
+          profile.gender === 'Male' ||
+          profile.gender === 'Female' ||
+          profile.gender === 'Other'
+            ? profile.gender
+            : undefined,
+        department: profile.departments?.name ?? '',
+        avatarInitials: initials,
+        dob: profile.date_of_birth ?? undefined,
+        doj: profile.joining_date ?? undefined,
+        experience: {
+          inDypec: Number(profile.experience_in_institution ?? 0),
+          outside: Number(profile.experience_outside_institution ?? 0),
+          industry: Number(profile.industry_experience ?? 0),
+          total:
+            Number(profile.experience_in_institution ?? 0) +
+            Number(profile.experience_outside_institution ?? 0) +
+            Number(profile.industry_experience ?? 0),
+        },
+        qualifications: profile.qualifications ?? undefined,
+        specializations: profile.specializations ?? undefined,
+        certifications: profile.certifications ?? undefined,
+        accountStatus: profile.account_status,
+      };
+
+      onLoginSuccess(role, user);
+      onShowToast('Welcome back, ' + profile.full_name + '!');
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Unable to sign in.';
+      onShowToast(message);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    try {
+      await signOut();
+      setAccountStatus(null);
+      setReviewerNote(null);
+      setPassword('');
+      onShowToast('Signed out.');
+    } catch (error) {
+      onShowToast(error instanceof Error ? error.message : 'Unable to sign out.');
     }
   };
 
@@ -137,6 +224,29 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             </p>
           </div>
 
+          {accountStatus && (
+            <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950">
+              <p className="font-bold">
+                {accountStatus === 'pending_admin_approval'
+                  ? 'Registration pending Admin approval'
+                  : 'Registration not approved'}
+              </p>
+              <p className="mt-1">
+                {accountStatus === 'pending_admin_approval'
+                  ? 'Your account has been created with the Faculty role. Faculty forms and records remain unavailable until an Admin approves the registration.'
+                  : 'Your Faculty account is not approved. Please contact the institutional Admin.'}
+              </p>
+              {reviewerNote && <p className="mt-2">Admin note: {reviewerNote}</p>}
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="mt-3 font-bold underline"
+              >
+                Sign out
+              </button>
+            </div>
+          )}
+
           <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
@@ -149,7 +259,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="name@dypatil.edu"
+                  placeholder="institutional email"
                   className="w-full pl-9 pr-3.5 py-2.5 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent transition font-medium text-slate-900 shadow-2xs"
                 />
               </div>
@@ -199,9 +309,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
             <button
               type="submit"
-              className="w-full py-2.5 px-4 bg-[#0F2744] hover:bg-blue-800 text-white font-bold rounded-lg shadow-md hover:shadow-lg transition flex items-center justify-center gap-2 text-xs mt-3 cursor-pointer"
+              disabled={isSubmitting}
+              className="w-full py-2.5 px-4 bg-[#0F2744] hover:bg-blue-800 disabled:opacity-60 text-white font-bold rounded-lg shadow-md hover:shadow-lg transition flex items-center justify-center gap-2 text-xs mt-3 cursor-pointer"
             >
-              <span>Sign In</span>
+              <span>{isSubmitting ? 'Signing in…' : 'Sign In'}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
 

@@ -77,6 +77,7 @@ export interface UserProfile {
   certifications?: string;
   reviewStage?: number; // e.g., Stage 2 for HoD / Reporting Officer, Stage 4 for Dean / Reviewing Officer
   assignedDepartment?: string;
+  accountStatus?: 'pending_admin_approval' | 'approved' | 'rejected';
 }
 
 export type KpiStatus =

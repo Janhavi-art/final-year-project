@@ -62,6 +62,7 @@ import { PdfReportScreen } from './components/Screens/PdfReportScreen';
 import { ReviewerQueueScreen } from './components/Screens/ReviewerQueueScreen';
 import { AdminManagementScreen } from './components/Screens/AdminManagementScreen';
 import { DepartmentPerformanceScreen } from './components/Screens/DepartmentPerformanceScreen';
+import { signOut } from './services/authService';
 
 export default function App() {
   // User Management State (5 Faculty Cadres + HoD/Reporting + Reviewing Officer + Admin)
@@ -244,43 +245,15 @@ export default function App() {
     }
   };
 
-  const handleRoleLogin = (role: UserRole) => {
-    const matchedUser =
-      systemUsers.find((u) => u.role === role) || systemUsers[0];
-    setCurrentUser(matchedUser);
-    if (matchedUser.role === 'Faculty') {
-      setActiveFacultyId(matchedUser.id);
-    }
-    setIsLoggedIn(true);
-    setCurrentScreen('2');
+  const handleRoleLogin = (_role: UserRole) => {
+    showToast('Choose your role through your approved account credentials. Manual role switching is disabled.');
   };
 
-  // New User Registration Handler
-  const handleRegisterNewUser = (newUser: UserProfile) => {
-    setSystemUsers((prev) => [...prev, newUser]);
-    setCurrentUser(newUser);
-    setActiveFacultyId(newUser.id);
-
-    // Create summary entry
-    const newSummary: FacultyAppraisalSummary = {
-      facultyId: newUser.id,
-      facultyName: newUser.name,
-      department: newUser.department,
-      designation: `${newUser.title} (${newUser.cadre || 'Cadre'})`,
-      currentStage: 1,
-      status: 'Draft',
-      totalClaimed: 0,
-      totalRoAssessed: 0,
-      totalReviewingOfficer: 0,
-      maxPossible: 500,
-      grade: 'Pending Review',
-      lastUpdated: 'Today',
-    };
-    setFacultySummaries((prev) => [...prev, newSummary]);
-
-    // Navigate to dashboard
-    setCurrentScreen('2');
-    showToast(`Account successfully created for ${newUser.name}!`);
+  // A registration request never logs in automatically. An Admin must approve it first.
+  const handleRegisterNewUser = () => {
+    setIsLoggedIn(false);
+    setCurrentScreen('1');
+    showToast('Registration submitted. Sign in after an Admin approves the Faculty account.');
   };
 
   // User Profile Update Handler (including avatarUrl)
@@ -304,15 +277,12 @@ export default function App() {
   const currentFacultyKpis = kpiList.filter(
     (k) => k.facultyId === activeFacultyId
   );
-  const currentFacultyRecords =
-    teachingRecords[activeFacultyId] || teachingRecords['fac_ap'] || {};
+  const currentFacultyRecords = teachingRecords[activeFacultyId] || {};
   const currentFacultyEvidence = evidenceList.filter(
     (e) => e.facultyId === activeFacultyId
   );
-  const currentFacultyScoring =
-    scoringData[activeFacultyId] || scoringData['fac_ap'] || [];
-  const currentFacultyWorkflow =
-    workflowStages[activeFacultyId] || workflowStages['fac_ap'] || [];
+  const currentFacultyScoring = scoringData[activeFacultyId] || [];
+  const currentFacultyWorkflow = workflowStages[activeFacultyId] || [];
   const currentFacultyRemarks = auditRemarks.filter(
     (r) => r.facultyId === activeFacultyId
   );
@@ -643,16 +613,16 @@ export default function App() {
       {currentScreen === '1' ? (
         <LoginScreen
           onLoginSuccess={(role, user) => {
-            if (user) {
-              setCurrentUser(user);
-              if (user.role === 'Faculty') {
-                setActiveFacultyId(user.id);
-              }
-              setIsLoggedIn(true);
-              setCurrentScreen('2');
-            } else {
+            if (!user) {
               handleRoleLogin(role);
+              return;
             }
+            setCurrentUser(user);
+            setSystemUsers([user]);
+            if (user.role === 'Faculty') setActiveFacultyId(user.id);
+            setIsLoggedIn(true);
+            setNavigationHistory([]);
+            setCurrentScreen('2');
           }}
           currentUserRole={currentUser.role}
           systemUsers={systemUsers}
@@ -683,10 +653,9 @@ export default function App() {
             currentUser={currentUser}
             currentUserRole={currentUser.role}
             onLogout={() => {
-              setIsLoggedIn(false);
-              setCurrentScreen('1');
+              setCurrentScreen('2');
               setNavigationHistory([]);
-              showToast('Logged out of system.');
+              showToast('Demo mode is active. Authentication will be added later.');
             }}
             onShowToast={showToast}
             isMobileOpen={isMobileNavOpen}
