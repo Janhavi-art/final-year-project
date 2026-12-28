@@ -69,9 +69,9 @@ export default function App() {
   const [systemUsers, setSystemUsers] = useState<UserProfile[]>([]);
 
   // Navigation & Authentication State
-  const [currentScreen, setCurrentScreen] = useState<string>('1');
+  const [currentScreen, setCurrentScreen] = useState<string>(import.meta.env.DEV ? '2' : '1');
   const [navigationHistory, setNavigationHistory] = useState<string[]>([]);
-  const [isLoggedIn, setIsLoggedIn] = useState<boolean>(false);
+  const [isLoggedIn, setIsLoggedIn] = useState<boolean>(import.meta.env.DEV);
   const [isMobileNavOpen, setIsMobileNavOpen] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState<string>('');
