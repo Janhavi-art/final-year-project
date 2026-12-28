@@ -66,12 +66,12 @@ import { signOut } from './services/authService';
 
 export default function App() {
   // User Management State (5 Faculty Cadres + HoD/Reporting + Reviewing Officer + Admin)
-  const [systemUsers, setSystemUsers] = useState<UserProfile[]>([]);
+  const [systemUsers, setSystemUsers] = useState<UserProfile[]>(SYSTEM_USERS);
 
   // Navigation & Authentication State
-  const [currentScreen, setCurrentScreen] = useState<string>(import.meta.env.DEV ? '2' : '1');
+  const [currentScreen, setCurrentScreen] = useState<string>('2');
   const [navigationHistory, setNavigationHistory] = useState<string[]>([]);
-  const [isLoggedIn, setIsLoggedIn] = useState<boolean>(import.meta.env.DEV);
+  const [isLoggedIn, setIsLoggedIn] = useState<boolean>(true);
   const [isMobileNavOpen, setIsMobileNavOpen] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState<string>('');
@@ -86,26 +86,26 @@ export default function App() {
     useState<string>('sec-1');
 
   // Data States
-  const [kpiList, setKpiList] = useState<KpiItem[]>([]);
+  const [kpiList, setKpiList] = useState<KpiItem[]>(INITIAL_KPIS);
   const [teachingRecords, setTeachingRecords] = useState<
     Record<string, Record<string, AppraisalRecord[]>>
-  >({});
+  >(INITIAL_TEACHING_RECORDS);
   const [evidenceList, setEvidenceList] =
-    useState<EvidenceItem[]>([]);
+    useState<EvidenceItem[]>(INITIAL_EVIDENCE);
   const [scoringData, setScoringData] = useState<
     Record<string, ScoringCriterion[]>
-  >({});
+  >(SCORING_CRITERIA);
   const [workflowStages, setWorkflowStages] = useState<
     Record<string, WorkflowStage[]>
-  >({});
+  >(WORKFLOW_STAGES);
   const [facultySummaries, setFacultySummaries] =
-    useState<FacultyAppraisalSummary[]>([]);
+    useState<FacultyAppraisalSummary[]>(FACULTY_SUMMARIES);
   const [auditRemarks, setAuditRemarks] =
-    useState<AuditRemark[]>([]);
+    useState<AuditRemark[]>(AUDIT_REMARKS);
   const [announcements, setAnnouncements] =
-    useState<BulletinAnnouncement[]>([]);
+    useState<BulletinAnnouncement[]>(INITIAL_ANNOUNCEMENTS);
   const [deadlines, setDeadlines] =
-    useState<InstitutionalDeadline[]>([]);
+    useState<InstitutionalDeadline[]>(INITIAL_DEADLINES);
   const [customCategories, setCustomCategories] = useState<string[]>([
     'Student Welfare',
     'Patent / IPR',
@@ -653,14 +653,9 @@ export default function App() {
             currentUser={currentUser}
             currentUserRole={currentUser.role}
             onLogout={() => {
-              void signOut().catch((error) =>
-                showToast(error instanceof Error ? error.message : 'Unable to sign out.')
-              );
-              setIsLoggedIn(false);
-              setSystemUsers([]);
-              setCurrentScreen('1');
+              setCurrentScreen('2');
               setNavigationHistory([]);
-              showToast('Logged out of system.');
+              showToast('Demo mode is active. Authentication will be added later.');
             }}
             onShowToast={showToast}
             isMobileOpen={isMobileNavOpen}
