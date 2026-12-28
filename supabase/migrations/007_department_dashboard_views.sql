@@ -51,9 +51,9 @@ create or replace view public.department_kpi_performance
 with (security_invoker=true) as
 select
  f.department_id,
- f.department_name,
+ d.name as department_name,
  f.cycle_id,
- f.academic_year,
+ c.academic_year,
  i.category_number,
  i.category_name,
  count(*) as defined_kpi_items,
@@ -61,8 +61,10 @@ select
   or nullif(trim(coalesce(i.planned_semester_2,'')),'') is not null) as planned_kpi_items,
  count(distinct f.faculty_user_id) as faculty_with_items
 from public.kra_kpi_forms f
+join public.departments d on d.id=f.department_id
+join public.appraisal_cycles c on c.id=f.cycle_id
 join public.kra_kpi_items i on i.form_id=f.id
-group by f.department_id,f.department_name,f.cycle_id,f.academic_year,i.category_number,i.category_name;
+group by f.department_id,d.name,f.cycle_id,c.academic_year,i.category_number,i.category_name;
 
 grant select on public.department_faculty_dashboard,public.department_kpi_performance to authenticated;
 comment on view public.department_faculty_dashboard is
